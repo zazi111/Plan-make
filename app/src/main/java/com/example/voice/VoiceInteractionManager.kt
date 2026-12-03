@@ -8,7 +8,6 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import com.example.data.AssistantLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +33,7 @@ class VoiceInteractionManager(private val context: Context) : TextToSpeech.OnIni
     val fallbackNotice: StateFlow<String?> = _fallbackNotice.asStateFlow()
 
     private var onFinalResultCallback: ((String) -> Unit)? = null
+    private var onSpeechEndedCallback: (() -> Unit)? = null
 
     init {
         tts = TextToSpeech(context.applicationContext, this)
@@ -69,19 +69,26 @@ class VoiceInteractionManager(private val context: Context) : TextToSpeech.OnIni
         _fallbackNotice.value = null
     }
 
-    fun startListening(language: AssistantLanguage, onFinalResult: (String) -> Unit) {
+    fun startListening(
+        localeTag: String,
+        onFinalResult: (String) -> Unit,
+        onSpeechEnded: () -> Unit = {}
+    ) {
+        val normalizedTag = normalizeLocaleTag(localeTag)
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            _fallbackNotice.value = when (language) {
-                AssistantLanguage.KA -> "ამ მოწყობილობაზე ხმოვანი ამოცნობა მიუწვდომელია. გთხოვთ გამოიყენოთ ტექსტური ველი."
-                AssistantLanguage.RU -> "Распознавание речи недоступно на этом устройстве. Используйте текстовый ввод."
-                AssistantLanguage.EN -> "Speech recognition is unavailable on this device. Please type your message."
+            _fallbackNotice.value = when {
+                normalizedTag.startsWith("ka") -> "ამ მოწყობილობაზე ხმოვანი ამოცნობა მიუწვდომელია. გთხოვთ გამოიყენოთ ტექსტური ველი."
+                normalizedTag.startsWith("ru") -> "Распознавание речи недоступно на этом устройстве. Используйте текстовый ввод."
+                else -> "Speech recognition is unavailable on this device. Please type your message."
             }
+            onSpeechEnded()
             return
         }
 
         stopSpeaking()
         clearNotice()
         onFinalResultCallback = onFinalResult
+        onSpeechEndedCallback = onSpeechEnded
 
         speechRecognizer?.destroy()
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext).apply {
@@ -102,12 +109,13 @@ class VoiceInteractionManager(private val context: Context) : TextToSpeech.OnIni
                     _isListening.value = false
                     _partialTranscript.value = ""
                     if (error != SpeechRecognizer.ERROR_CLIENT) {
-                        _fallbackNotice.value = when (language) {
-                            AssistantLanguage.KA -> "მიკროფონის შეცდომა ($error). შეგიძლიათ ტექსტურად მოგვწეროთ."
-                            AssistantLanguage.RU -> "Ошибка микрофона ($error). Пожалуйста, введите текст."
-                            AssistantLanguage.EN -> "Microphone recognition error ($error). Please try again or type below."
+                        _fallbackNotice.value = when {
+                            normalizedTag.startsWith("ka") -> "მიკროფონის შეცდომა ($error). შეგიძლიათ ტექსტურად მოგვწეროთ."
+                            normalizedTag.startsWith("ru") -> "Ошибка микрофона ($error). Пожалуйста, введите текст."
+                            else -> "Microphone recognition error ($error). Please try again or type below."
                         }
                     }
+                    onSpeechEndedCallback?.invoke()
                 }
 
                 override fun onResults(results: Bundle?) {
@@ -117,6 +125,8 @@ class VoiceInteractionManager(private val context: Context) : TextToSpeech.OnIni
                     _partialTranscript.value = ""
                     if (text.isNotEmpty()) {
                         onFinalResultCallback?.invoke(text)
+                    } else {
+                        onSpeechEndedCallback?.invoke()
                     }
                 }
 
@@ -134,8 +144,8 @@ class VoiceInteractionManager(private val context: Context) : TextToSpeech.OnIni
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.localeTag)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language.localeTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, normalizedTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, normalizedTag)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         }
 
@@ -146,25 +156,21 @@ class VoiceInteractionManager(private val context: Context) : TextToSpeech.OnIni
     fun stopListening() {
         _isListening.value = false
         speechRecognizer?.stopListening()
+        onSpeechEndedCallback?.invoke()
     }
 
-    /**
-     * Speaks text ONLY if voiceOutputEnabled is explicitly true (opt-in).
-     * Emits a graceful fallback notice if the device lacks a voice pack for the language.
-     */
-    fun speakIfEnabled(text: String, language: AssistantLanguage, voiceOutputEnabled: Boolean) {
-        if (!voiceOutputEnabled) return
-
+    fun speak(text: String, localeTag: String) {
+        val normalizedTag = normalizeLocaleTag(localeTag)
         val engine = tts
         if (engine == null || !ttsReady) {
-            _fallbackNotice.value = missingVoiceNotice(language)
+            _fallbackNotice.value = missingVoiceNotice(normalizedTag)
             return
         }
 
-        val locale = Locale.forLanguageTag(language.localeTag)
+        val locale = Locale.forLanguageTag(normalizedTag)
         val availability = engine.isLanguageAvailable(locale)
         if (availability == TextToSpeech.LANG_MISSING_DATA || availability == TextToSpeech.LANG_NOT_SUPPORTED) {
-            _fallbackNotice.value = missingVoiceNotice(language)
+            _fallbackNotice.value = missingVoiceNotice(normalizedTag)
             return
         }
 
@@ -194,9 +200,15 @@ class VoiceInteractionManager(private val context: Context) : TextToSpeech.OnIni
         tts = null
     }
 
-    private fun missingVoiceNotice(language: AssistantLanguage): String = when (language) {
-        AssistantLanguage.KA -> "მოწყობილობაში ქართული (ka-GE) ხმოვანი სინთეზის პაკეტი არ არის — პასუხი ნაჩვენებია ტექსტურად."
-        AssistantLanguage.RU -> "На устройстве отсутствует голосовой пакет (ru-RU) — ответ показан в текстовом виде."
-        AssistantLanguage.EN -> "No native TTS voice pack available for ${language.localeTag} — reply delivered as text."
+    private fun normalizeLocaleTag(tag: String): String = when {
+        tag.startsWith("ka", ignoreCase = true) -> "ka-GE"
+        tag.startsWith("ru", ignoreCase = true) -> "ru-RU"
+        else -> "en-US"
+    }
+
+    private fun missingVoiceNotice(localeTag: String): String = when {
+        localeTag.startsWith("ka") -> "მოწყობილობაში ქართული (ka-GE) ხმოვანი სინთეზის პაკეტი არ არის — პასუხი ნაჩვენებია ტექსტურად."
+        localeTag.startsWith("ru") -> "На устройстве отсутствует голосовой пакет (ru-RU) — ответ показан в текстовом виде."
+        else -> "No native TTS voice pack available for $localeTag — reply delivered as text."
     }
 }
