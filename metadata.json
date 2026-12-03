@@ -1,0 +1,6 @@
+{
+  "name": "Strategy Hub",
+  "description": "Executive intelligence platform for partner Due Diligence, AI Business Plan generation, SWOT analysis, and multilingual voice & text assistance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Strategy Hub</string>
+    <string name="brand_full_title">AI Due Diligence &amp; Strategy Hub</string>
+    <string name="brand_subtitle">EXECUTIVE RISK &amp; VENTURE INTELLIGENCE</string>
+    <string name="nav_overview">Overview</string>
+    <string name="nav_diligence">Diligence</string>
+    <string name="nav_business_plan">Plan</string>
+    <string name="nav_swot">SWOT</string>
+    <string name="ai_placeholder_notice">Sample AI mode active — connect Firebase AI Logic to enable live Gemini responses.</string>
+    <string name="copilot_fab_label">AI Copilot · KA/EN/RU</string>
+    <string name="copilot_title">Strategy &amp; Risk Copilot</string>
+    <string name="voice_mode_text_only">Text-Only Mode</string>
+    <string name="voice_mode_enabled">Voice-Enabled Mode</string>
+    <string name="speak_toggle_off">AI Speak: OFF</string>
+    <string name="speak_toggle_on">AI Speak: ON</string>
+    <string name="action_stop_speaking">Stop</string>
+    <string name="mic_permission_denied">Microphone permission denied. Type your message or grant permission in Settings.</string>
+</resources>
